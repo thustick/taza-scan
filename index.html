@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Taza Scan — сканер продуктов</title>
+  <meta name="description" content="Сканируйте штрих-код продукта и узнайте, насколько он полезен: Nutri-Score, добавки, степень переработки. Работает без интернета.">
+  <meta name="theme-color" content="#0E1B12">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Taza Scan">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- First-run offline-pack status (non-blocking, driven by sw.js postMessage) -->
+  <div id="packBanner" class="pack-banner hidden" role="status"></div>
+
+  <!-- Verdict color notch: thin full-height bar on the left edge of the result screen -->
+  <div id="notch" class="notch hidden" aria-hidden="true"></div>
+
+  <main class="app">
+
+    <!-- ============ Screen A: Home / Scan ============ -->
+    <section id="screen-home" class="screen">
+      <header class="app-header">
+        <h1 class="logo">Taza <span>Scan</span></h1>
+        <p class="tagline">Что на самом деле в продукте — за 5 секунд</p>
+      </header>
+
+      <button id="btnScan" class="btn btn-primary" type="button">Сканировать штрих-код</button>
+
+      <div id="scannerBox" class="scanner-box hidden">
+        <div id="reader"></div>
+        <p class="scanner-hint muted">Наведите камеру на штрих-код (10–15 см) — сканирование автоматическое</p>
+        <button id="btnCancelScan" class="btn btn-ghost" type="button">Отмена</button>
+      </div>
+
+      <p id="scanError" class="error hidden" role="alert"></p>
+
+      <button id="btnManual" class="btn btn-secondary" type="button">Ввести штрих-код вручную</button>
+
+      <form id="manualForm" class="manual-form hidden">
+        <input id="manualInput" type="text" inputmode="numeric" autocomplete="off"
+               pattern="[0-9]{8,14}" maxlength="14" placeholder="Например: 4870034990017"
+               aria-label="Штрих-код продукта">
+        <button type="submit" class="btn btn-primary">Найти</button>
+      </form>
+
+      <section class="history-block" id="historyBlock">
+        <h2>История</h2>
+        <ul id="historyList" class="history-list"></ul>
+        <p id="historyEmpty" class="muted">Отсканируйте первый продукт — история появится здесь.</p>
+      </section>
+
+      <footer class="app-footer">
+        <a href="#" id="linkHelp">Как пользоваться</a>
+      </footer>
+    </section>
+
+    <!-- ============ Screen B: Loading ============ -->
+    <section id="screen-loading" class="screen hidden">
+      <div class="loading-wrap">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="loading-code" id="loadingCode"></p>
+        <p class="muted">Ищем продукт…</p>
+      </div>
+    </section>
+
+    <!-- ============ Screen C: Result ============ -->
+    <section id="screen-result" class="screen hidden">
+      <div id="resultContent"></div>
+      <div class="btn-col">
+        <button id="btnScanAgain" class="btn btn-primary" type="button">Сканировать ещё</button>
+        <button id="btnBackHistory" class="btn btn-secondary" type="button">Назад к истории</button>
+      </div>
+    </section>
+
+    <!-- ============ Screen D: Not found -> OCR fallback ============ -->
+    <section id="screen-notfound" class="screen hidden">
+      <h2 class="nf-title">Продукта нет в базе Open Food Facts</h2>
+      <p class="muted">Штрих-код: <span id="nfBarcode"></span></p>
+      <p id="nfOffline" class="muted hidden">Вы офлайн — проверена локальная база. Онлайн-поиск заработает при подключении к интернету.</p>
+
+      <label class="btn btn-primary file-btn">
+        Сфотографировать состав
+        <input id="ocrInput" type="file" accept="image/*" capture="environment" hidden>
+      </label>
+
+      <div id="ocrProgress" class="ocr-progress hidden">
+        <div class="bar"><div id="ocrBar" class="bar-fill"></div></div>
+        <p id="ocrStatus" class="muted"></p>
+      </div>
+
+      <div id="ocrResult" class="ocr-result hidden"></div>
+
+      <a id="linkAddOff" class="btn btn-secondary link-btn" target="_blank" rel="noopener">Добавить продукт в Open Food Facts</a>
+      <p class="muted small">Добавление занимает ~2 минуты — и продукт станет доступен каждому пользователю в Казахстане.</p>
+
+      <div class="btn-col">
+        <button id="btnNfScanAgain" class="btn btn-secondary" type="button">Сканировать ещё</button>
+        <button id="btnNfHome" class="btn btn-ghost" type="button">На главный экран</button>
+      </div>
+    </section>
+
+    <!-- ============ Screen E: Help ============ -->
+    <section id="screen-help" class="screen hidden">
+      <h2>Как пользоваться Taza Scan</h2>
+      <ol class="help-list">
+        <li><strong>Откройте приложение</strong> с главного экрана и нажмите «Сканировать штрих-код». Разрешите доступ к камере (нужно один раз).</li>
+        <li><strong>Наведите камеру на штрих-код</strong> продукта. Держите телефон в 10–15 см, сканирование происходит автоматически.</li>
+        <li><strong>Читайте вердикт.</strong> Цветная плашка сверху — главный ответ: зелёная «Отличный выбор», серая «Нормально», жёлтая «Так себе», оранжевая/красная — лучше положить обратно. Ниже — детали: Nutri-Score (A — лучший, E — худший), степень переработки NOVA (4 = ультра-переработанный) и список добавок. Красные добавки — избегать, жёлтые — с осторожностью.</li>
+        <li><strong>Продукта нет в базе?</strong> Нажмите «Сфотографировать состав» и снимите список ингредиентов на упаковке — приложение само найдёт Е-добавки в тексте. Это примерный анализ, но опасные добавки он ловит.</li>
+        <li><strong>Помогите другим:</strong> если продукта нет в базе, добавьте его в Open Food Facts по кнопке в приложении — это займёт 2 минуты, и продукт станет доступен всем в Казахстане.</li>
+        <li><strong>Работает без интернета.</strong> При первом открытии приложение один раз скачивает офлайн-пакет (база казахстанских продуктов + модуль распознавания текста, ~20 МБ) — дождитесь надписи «✓ Работает без интернета». После этого сканирование, база продуктов, анализ состава по фото и история работают даже в авиарежиме — например, в магазине без связи. Подключение к интернету нужно только чтобы находить продукты, которых нет в офлайн-базе.</li>
+        <li><strong>История</strong> сохраняется на телефоне: повторное сканирование того же продукта работает мгновенно.</li>
+        <li>Приложение бесплатное, без аккаунтов и не отправляет ваши данные никуда, кроме открытой базы Open Food Facts (только штрих-код, и только когда есть интернет).</li>
+      </ol>
+      <button id="btnHelpBack" class="btn btn-secondary" type="button">Назад</button>
+    </section>
+
+  </main>
+
+  <!-- Additive info bottom sheet (opened by tapping an additive chip) -->
+  <div id="chipSheet" class="chip-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="chipCode">
+    <div class="chip-sheet-inner">
+      <h3 id="chipCode"></h3>
+      <p id="chipName"></p>
+      <p id="chipNote" class="muted"></p>
+      <button id="chipClose" class="btn btn-secondary" type="button">Закрыть</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
